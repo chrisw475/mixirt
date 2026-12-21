@@ -1,0 +1,32 @@
+url: https://chrisw475.github.io/mixirt/
+template:
+  bootstrap: 5
+reference:
+- title: Preparing data
+  contents:
+  - dichotomize
+- title: Fitting
+  contents:
+  - mix_irt
+  - mix_irt_multi
+- title: Working with a fit
+  contents:
+  - classify
+  - print.mix_irt
+  - summary.mix_irt
+  - as.data.frame.mix_irt
+  - coef.mix_irt
+  - type_shares
+  - item_profile
+  - plot.mix_irt
+- title: Checking a fit
+  contents:
+  - check_recovery
+  - simulate.mix_irt
+- title: Simulation and data
+  contents:
+  - simulate_mixture
+  - cces2010_module
+- title: Package
+  contents:
+  - mixirt-package

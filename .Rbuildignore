@@ -1,0 +1,14 @@
+^LICENSE\.md$
+^data-raw$
+^\.github$
+^_pkgdown\.yml$
+^docs$
+^pkgdown$
+^README\.Rmd$
+^\.Rproj\.user$
+^.*\.Rproj$
+^vignettes/.*_cache$
+^vignettes/.*_files$
+^cache$
+^figure$
+^rendered-vignettes$

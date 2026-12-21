@@ -1,0 +1,411 @@
+---
+title: "Classifying survey respondents with mixirt"
+output: rmarkdown::html_vignette
+vignette: >
+  %\VignetteIndexEntry{Classifying survey respondents with mixirt}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+```{r setup, include = FALSE}
+knitr::opts_chunk$set(
+  collapse = TRUE, comment = "#>",
+  fig.width = 7, fig.height = 4.5, dpi = 96,
+  message = FALSE, warning = FALSE
+)
+```
+
+## The model in one paragraph
+
+Standard ideal-point models assume every survey respondent answers policy
+questions according to a position on a liberal-conservative dimension.
+Fowler et al. (2023) relax that assumption with a mixture of three response
+processes:
+
+* **Downsians** answer according to a one-dimensional ideal point $x_i$,
+  with $\Pr(y_{ij} = 1) = \text{logit}^{-1}(a_j + b_j x_i)$ for item $j$.
+* **Conversians** hold positions that are unrelated to any single
+  dimension. Each item has its own probability $\pi_j$ of a conservative
+  answer, shared by all Conversians, and answers are independent across
+  items.
+* **Inattentives** answer each item with probability one half.
+
+The EM algorithm in `mix_irt()` estimates the item parameters, the
+Conversian item probabilities, the mixing proportions, and for every
+respondent a posterior probability of belonging to each type. The paper's
+central finding is that many respondents who look "moderate" in a
+one-dimensional model are Conversians: they hold a mix of strong liberal
+and strong conservative positions rather than centrist ones.
+
+This vignette uses dplyr, tidyr, and ggplot2 for data handling and
+plotting. The package itself depends only on Rcpp.
+
+```{r libraries}
+library(mixirt)
+library(dplyr)
+library(tidyr)
+library(ggplot2)
+theme_set(theme_minimal(base_size = 12))
+```
+
+```{r saved_results, include = FALSE}
+# The slow steps on this page (the two fits and the three recovery checks)
+# were run once, with exactly the code displayed, by
+# data-raw/vignette_results.R, and saved with the package. They are loaded
+# here so the page builds in seconds. Everything else is computed live.
+saved <- readRDS(system.file("extdata", "vignette_results.rds", package = "mixirt"))
+# Has the estimation code changed since the results were saved?
+saved_is_current <- isTRUE(all.equal(mixirt:::model_fingerprint(), saved$probe,
+                                     tolerance = 1e-6))
+```
+
+```{r stale_note, echo = FALSE, results = "asis", eval = !saved_is_current}
+cat("> **Note.** The saved model results on this page were produced by an",
+    "earlier version of the estimation code. Rerun",
+    "`data-raw/vignette_results.R` to refresh them.\n")
+```
+
+## The 2010 CCES module
+
+The package ships the data set from the original paper: 1,300 respondents
+to the authors' 2010 Cooperative Congressional Election Study module, each
+asked a random subset of 133 binary policy questions. Items are coded 1
+for the conservative position. The first two columns are a row number
+and three-point party identification. The survey's own respondent
+identifiers are not included.
+
+```{r data}
+data(cces2010_module)
+glimpse(cces2010_module[, 1:6])
+```
+
+`mix_irt()` wants a matrix or data frame of items only. Row names are
+carried through to every result as the respondent identifier, so set them
+to the id variable before fitting; that makes joining the estimates back
+onto the survey file trivial later.
+
+```{r items}
+items <- cces2010_module |>
+  select(-respondent, -pid3) |>
+  as.matrix()
+rownames(items) <- cces2010_module$respondent
+dim(items)
+```
+
+Each respondent saw only part of the item pool, and `mix_irt()` treats
+`NA` as missing at random within type.
+
+```{r missing}
+tibble(answered = rowSums(!is.na(items))) |>
+  summarise(min = min(answered), median = median(answered), max = max(answered))
+```
+
+## Fitting the model
+
+The fit below uses the settings from the paper: 30 EM iterations, each
+with 40 iterations of the inner IRT step, and 1,000 draws to approximate
+the marginal likelihood of the Downsian component. On the 2010 module this
+takes a minute or two on a laptop. Two arguments are worth setting every time:
+`seed`, so the fit is reproducible, and `anchor`, a variable that should
+correlate positively with the ideal point, which fixes the otherwise
+arbitrary sign. Here we anchor on party identification (1 = Democrat,
+2 = Independent, 3 = Republican).
+
+```{r fit, eval = FALSE}
+fit <- mix_irt(items, seed = 2010, anchor = cces2010_module$pid3)
+fit
+```
+
+```{r fit_saved, echo = FALSE}
+fit <- saved$fit
+fit
+```
+
+To keep this page quick to build, this fit and the other slow steps below
+were run once with exactly the code shown, and their results are saved
+with the package. Everything else on the page is computed when the page
+is built.
+
+The mean posterior probabilities reproduce the paper's estimates for this
+module: roughly 77 percent Downsian, 22 percent Conversian, and 1 percent
+inattentive.
+
+```{r summary}
+summary(fit)
+```
+
+## Respondent-level results
+
+`as.data.frame()` returns one row per respondent with the ideal point, the
+three posterior probabilities, and the modal type from `classify()`.
+
+```{r respondents}
+res <- as_tibble(as.data.frame(fit))
+res
+count(res, type) |> mutate(share = n / sum(n))
+```
+
+Posterior probabilities are sharply bimodal: the model is rarely unsure
+about a respondent's type.
+
+```{r bimodal, fig.height = 3.5}
+ggplot(res, aes(Downsian)) +
+  geom_histogram(bins = 40, fill = "grey70", colour = "white") +
+  labs(x = "Posterior probability of being Downsian", y = "Respondents")
+```
+
+The distinctive result of the paper is what happens in the middle of the
+ideological scale. The ideal-point distribution among Downsians is roughly
+bimodal, while respondents that a conventional one-dimensional model
+places near the center are disproportionately Conversian.
+
+```{r density}
+bind_rows(
+  res |> mutate(group = "All respondents"),
+  res |> filter(type == "Downsian") |> mutate(group = "Downsians only")
+) |>
+  ggplot(aes(x, colour = group)) +
+  geom_density(bw = 0.1, linewidth = 1) +
+  scale_colour_manual(values = c("grey55", "black"), name = NULL) +
+  coord_cartesian(xlim = c(-3, 3)) +
+  labs(x = "Estimated ideology (standardized)", y = "Density") +
+  theme(legend.position = "top")
+```
+
+```{r type_by_ideology}
+res |>
+  pivot_longer(c(Downsian, Conversian, Inattentive),
+               names_to = "type_prob", values_to = "prob") |>
+  mutate(type_prob = factor(type_prob, c("Downsian", "Conversian", "Inattentive"))) |>
+  ggplot(aes(x, prob, colour = type_prob)) +
+  geom_smooth(method = "loess", span = 0.25, se = FALSE, linewidth = 1) +
+  scale_colour_manual(values = c("black", "grey45", "grey75"), name = NULL) +
+  coord_cartesian(xlim = c(-3, 3), ylim = c(0, 1)) +
+  labs(x = "Estimated ideology", y = "Posterior type probability") +
+  theme(legend.position = "top")
+```
+
+## Item parameters
+
+`coef()` returns the two-parameter logistic intercept and slope for each
+item, together with the probability that a Conversian gives the
+conservative answer.
+
+```{r item_table}
+item_pars <- as_tibble(coef(fit))
+item_pars |>
+  arrange(desc(abs(slope))) |>
+  slice_head(n = 8)
+```
+
+Items with large slopes separate liberals from conservatives among
+Downsians. The Conversian probabilities are informative in a different
+way: they describe the bundle of positions that Conversians tend to hold,
+which can be conservative on some issues and liberal on others.
+
+```{r conversian_items, fig.height = 4}
+ggplot(item_pars, aes(intercept, conversian_prob)) +
+  geom_hline(yintercept = 0.5, linetype = "dotted") +
+  geom_point(colour = "grey30") +
+  labs(x = "Item intercept (higher = more conservative answers among Downsians)",
+       y = "Conversian probability of conservative answer")
+```
+
+## Built-in summaries and plots
+
+The steps above used dplyr and ggplot2 to show what is in a fit. The
+package also has helpers for the summaries most analyses need.
+
+`type_shares()` gives the type shares overall and within groups. Pass
+`weights` for survey weights. Here the grouping is party identification,
+and the 95 respondents with no party code appear in their own row.
+
+```{r type_shares}
+type_shares(fit, by = cces2010_module$pid3)
+```
+
+`item_profile()` shows how each type answers each item, with the largest
+gaps between Conversians and Downsians first. This is the quickest way to
+see what the Conversian class is made of on a given survey.
+
+```{r item_profile}
+item_profile(fit, items)
+```
+
+On this module the largest gaps are on regulation and redistribution
+items. Most Downsians answer 1 on them, the conservative position, and
+most Conversians answer 0. On a survey of agree/disagree statements, give
+`item_profile()` a
+`key` saying which answer means agreement. It then reports how often each
+type agrees with statements of both kinds, which reveals a Conversian
+class made up of respondents who agree with whatever they are asked.
+
+`plot()` draws the two standard pictures with base graphics. It returns
+the plotted curves invisibly, so the same figures can be rebuilt in
+ggplot2.
+
+```{r plot_method, fig.height = 3.6}
+plot(fit)
+```
+
+## How far can the classifications be trusted?
+
+How well the model separates the types depends on the number of items.
+`check_recovery()` measures this for your own survey. It simulates
+responses from the fitted model for the same respondents, items and
+missing answers, refits, and compares the result with the simulated truth.
+The refits below use fewer iterations than the main fit to save time.
+
+```{r recovery, eval = FALSE}
+check_recovery(fit, items, seed = 1, max_iter = 15, n_draws = 500)
+```
+
+```{r recovery_saved, echo = FALSE}
+saved$recovery
+```
+
+With 133 items the types are recovered almost perfectly. The second check
+asks a harder question: if every respondent were a Downsian, how many
+would the model still call Conversian?
+
+```{r recovery_null, eval = FALSE}
+check_recovery(fit, items, scenario = "all_downsian", seed = 1,
+               max_iter = 15, n_draws = 500)
+```
+
+```{r recovery_null_saved, echo = FALSE}
+saved$recovery_null
+```
+
+A few percent here, against an estimated Conversian share of 22 percent.
+On a survey with about 20 items the same check has returned 10 percent, so
+run it before interpreting a Conversian share from a short battery.
+
+The check has one blind spot. It takes the fitted model as its starting
+point, so it cannot tell you whether the estimated dimension is really
+ideology. For that, confirm that the ideal points separate groups you
+know to differ, as the party table at the end of this vignette does.
+
+## A second Conversian group
+
+The reply to Broockman and Lauderdale checks whether a second, differently
+patterned Conversian group is hiding among the Downsians. The procedure is
+simple: drop everyone whose modal type is Conversian and fit the model
+again. `mix_irt_multi()` does this and combines the rounds.
+
+```{r multi, eval = FALSE}
+fit2 <- mix_irt_multi(items, n_conversian = 2, seed = 2010,
+                      anchor = cces2010_module$pid3)
+fit2
+```
+
+```{r multi_saved, echo = FALSE}
+fit2 <- saved$fit2
+fit2
+```
+
+Each respondent's probabilities come from the last round they took part
+in, so a respondent removed as Conversian after round one keeps their
+round-one probabilities in the `Conversian1` column, and everyone else
+gets round-two probabilities with Conversian mass in `Conversian2`.
+
+```{r multi_shares}
+res2 <- as_tibble(as.data.frame(fit2))
+count(res2, type) |> mutate(share = n / sum(n))
+```
+
+Pooling the two Conversian groups reproduces the 2010 row of Table S2 in
+the reply: about 69 percent Downsian, 30 percent Conversian, and 1
+percent inattentive. (This module has no survey weights, so the paper's
+figures for it are unweighted. For a survey with weights, replace `mean()`
+with `weighted.mean()`.)
+
+```{r pooled}
+res2 |>
+  summarise(Downsian = mean(Downsian),
+            Conversian = mean(Conversian1 + Conversian2),
+            Inattentive = mean(Inattentive)) |>
+  mutate(across(everything(), \(p) round(p, 3)))
+```
+
+A second round always finds some Conversians, so the size of the second
+group needs a benchmark. `check_recovery()` with `n_conversian = 2`
+simulates data that contain exactly one Conversian group and reports how
+many respondents a second round places in another.
+
+```{r recovery_second, eval = FALSE}
+check_recovery(fit, items, n_conversian = 2, seed = 1,
+               max_iter = 15, n_draws = 500)
+```
+
+```{r recovery_second_saved, echo = FALSE}
+saved$recovery_second
+```
+
+The procedure produces a second group of about 2 percent from nothing,
+against the 8 percent found in the real data, so most of the second group
+on this module is not an artifact of the procedure. On shorter surveys the
+benchmark can be as large as the group itself.
+
+## Surveys with ordinal items
+
+The model needs items coded 0/1. `dichotomize()` collapses four-, five-
+and seven-point items under one rule: responses above the scale midpoint
+become 1, and `middle` says what happens to a response exactly at the
+midpoint. Use `reverse` for items worded in the opposite direction, so
+that 1 means the same side on every item.
+
+```{r dichotomize}
+likert <- data.frame(
+  raise_taxes = c(1, 2, 3, 4, NA),  # 1 strongly oppose ... 4 strongly favor
+  build_wall  = c(4, 4, 2, 1, 3),   # same scale, but favoring is the conservative side
+  services    = c(1, 4, 7, 6, 2)    # 1 far fewer services ... 7 many more
+)
+dichotomize(likert, reverse = c(FALSE, TRUE, FALSE))
+```
+
+Collapsing discards intensity of opinion, so check that the type shares do
+not hinge on the choice of `middle`.
+
+## Using the estimates elsewhere
+
+Join the respondent table back onto the survey data by `respondent`, and
+the type and ideal point are ready to use as covariates. Ideal points run
+from liberal to conservative because we anchored on party identification:
+Democrats average well below zero and Republicans well above.
+
+```{r join}
+cces2010_module |>
+  select(respondent, pid3) |>
+  inner_join(res2, by = "respondent") |>
+  filter(!is.na(pid3)) |>
+  group_by(pid3) |>
+  summarise(n = n(),
+            mean_ideology = mean(x),
+            share_downsian = mean(type == "Downsian"))
+```
+
+Three practical notes:
+
+1. **Scale and sign.** Ideal points are standardized to mean 0 and
+   standard deviation 1 across all respondents by default
+   (`standardize = TRUE`). The sign is fixed only through `anchor`; without
+   it, larger values may mean more liberal or more conservative depending
+   on the run.
+2. **Randomness.** Starting values and the marginal-likelihood draws are
+   random, so pass `seed` for reproducible results. Different seeds give
+   the same classifications for all but a handful of borderline
+   respondents.
+3. **Runtime.** Cost grows with respondents times items times `n_draws`.
+   For very large surveys reduce `n_draws` or `max_iter` first, and set
+   `verbose = TRUE` to watch the mixing proportions settle.
+
+## References
+
+Fowler, A., Hill, S. J., Lewis, J. B., Tausanovitch, C., Vavreck, L., and
+Warshaw, C. (2023). "Moderates." *American Political Science Review*
+117(2): 643-660. <https://doi.org/10.1017/S0003055422000818>
+
+Fowler, A., Hill, S. J., Lewis, J. B., Tausanovitch, C., Vavreck, L., and
+Warshaw, C. (2026). "Assessing Moderation and Multidimensionality with
+Mixture Models: A Reply to Broockman and Lauderdale." Working paper.

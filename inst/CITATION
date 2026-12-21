@@ -1,0 +1,35 @@
+bibentry(
+  bibtype = "Article",
+  header  = "To cite the model implemented in mixirt, please cite the paper:",
+  title   = "Moderates",
+  author  = c(
+    person("Anthony", "Fowler"),
+    person("Seth J.", "Hill"),
+    person("Jeffrey B.", "Lewis"),
+    person("Chris", "Tausanovitch"),
+    person("Lynn", "Vavreck"),
+    person("Christopher", "Warshaw")
+  ),
+  journal = "American Political Science Review",
+  year    = 2023,
+  volume  = 117,
+  number  = 2,
+  pages   = "643--660",
+  doi     = "10.1017/S0003055422000818"
+)
+
+bibentry(
+  bibtype = "Manual",
+  header  = "To cite the package itself:",
+  title   = "mixirt: Mixture IRT Models for Classifying Survey Respondents",
+  author  = c(
+    person("Anthony", "Fowler"),
+    person("Seth", "Hill"),
+    person("Jeffrey", "Lewis"),
+    person("Chris", "Tausanovitch"),
+    person("Lynn", "Vavreck"),
+    person("Christopher", "Warshaw")
+  ),
+  year    = 2026,
+  note    = "R package version 0.1.0"
+)

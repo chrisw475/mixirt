@@ -1,0 +1,21 @@
+.Rproj.user
+.Rhistory
+.RData
+.Ruserdata
+.DS_Store
+src/*.o
+src/*.so
+src/*.dll
+inst/doc
+docs/
+/doc/
+/Meta/
+*.Rcheck/
+# knitr by-products from rendering the vignettes outside vignettes/
+cache/
+figure/
+vignettes/*.html
+vignettes/*_cache/
+vignettes/*_files/
+# browser copies of the vignettes, rebuilt from vignettes/*.Rmd
+rendered-vignettes/
