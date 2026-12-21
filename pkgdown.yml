@@ -1,0 +1,10 @@
+pandoc: 3.8.3
+pkgdown: 2.2.1
+pkgdown_sha: ~
+articles:
+  classifying-respondents: classifying-respondents.html
+  model-details: model-details.html
+last_built: 2026-12-21T20:41Z
+urls:
+  reference: https://chrisw475.github.io/mixirt/reference
+  article: https://chrisw475.github.io/mixirt/articles
